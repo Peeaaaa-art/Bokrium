@@ -106,3 +106,9 @@ docker compose run --rm web-test bundle exec rspec spec/requests/bokrium_mcp_spe
 - 変更対象 Ruby ファイル 17 件の RuboCop: 0 offenses。Brakeman: 0 errors / 0 security warnings。
 - フロントエンド依存のキャッシュ不整合は、隔離コンテナで `npm ci` を実行して回復。テストでは Vite のビルドおよび DB prepare も実行した。
 - 全システムスペック、公開 TLS/トンネル、実際の ChatGPT/Dot 接続、ステージングでのホスト側 OAuth 設定・権限は未検証。特に事前登録 public client の選択可否は ChatGPT の対象プランで確認する必要がある。
+
+### CI の修正（追加検証）
+
+最初の CI では変更前から存在した Ruby/Rails 等の依存に対する最新のセキュリティ監査と Brakeman のバージョンチェックが失敗したため、その修正版を同じ PR の別コミットにまとめた。Ruby 4.0.10 に更新し、Docker の公式ベースイメージもその digest に更新した（[Ruby 公式セキュリティ情報](https://www.ruby-lang.org/en/news/2026/11/18/multiple-vulnerabilities-in-regexp-and-string/)）。依存更新後の非ブラウザ RSpec は 391 examples / 0 failures、実 HTTP MCP スモークと依存監査も成功した。
+
+既存のブラウザモーダルテストで発生していたリモート装飾アセットによるページ読み込み待ち、モーダル遷移中の選択競合について、テスト環境のネットワーク隔離とモーダル表示完了後の実ブラウザ入力を使うよう修正。検証するアサーションや CI チェックは無効にしていない。
