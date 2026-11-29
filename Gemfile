@@ -26,6 +26,9 @@ gem "image_processing"
 gem "jbuilder"
 
 gem "devise", "~> 5.0"
+# OAuth 2.1 and remote MCP integration
+gem "doorkeeper", "~> 5.9", ">= 5.9.10"
+gem "mcp", "~> 1.12"
 
 gem "devise-i18n"
 

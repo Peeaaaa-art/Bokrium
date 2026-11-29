@@ -1,0 +1,18 @@
+<h1>Bokrium への接続を許可しますか？</h1>
+<p>接続先: <%= @pre_auth.client.name %></p>
+<p>許可する権限:</p>
+<ul>
+  <% @pre_auth.scopes.each do |scope| %>
+    <li><%= { "bokrium:read" => "自分の本・読書記録・メモを読む", "bokrium:write" => "自分の本・読書記録・メモを登録・更新する（共有済みメモの更新は既存共有リンクにも反映される）", "bokrium:delete" => "自分のデータの削除をリクエストする（別途確認が必要）", "offline_access" => "接続を維持するためにトークンを更新する" }.fetch(scope.to_s, scope) %></li>
+  <% end %>
+</ul>
+<% { post: "許可する", delete: "拒否する" }.each do |method, label| %>
+  <%= form_tag oauth_authorization_path, method: method do %>
+    <% { client_id: @pre_auth.client.uid, redirect_uri: @pre_auth.redirect_uri, state: @pre_auth.state,
+         response_type: @pre_auth.response_type, scope: @pre_auth.scope, resource: BokriumMcp::Settings.resource,
+         code_challenge: @pre_auth.code_challenge, code_challenge_method: @pre_auth.code_challenge_method }.each do |key, value| %>
+      <%= hidden_field_tag key, value, id: nil %>
+    <% end %>
+    <%= submit_tag label %>
+  <% end %>
+<% end %>

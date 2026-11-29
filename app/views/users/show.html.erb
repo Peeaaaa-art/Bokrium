@@ -49,3 +49,9 @@
 <%= render "users/line_settings" %>
 
 <%= render "users/export_settings" %>
+
+<% if BokriumMcp::Settings.issuer %>
+  <div class="container mb-4">
+    <%= link_to "ChatGPT / MCP 接続の管理", mcp_connections_path, class: "btn btn-outline-primary" %>
+  </div>
+<% end %>
