@@ -205,7 +205,7 @@
   | カテゴリ       | 技術構成                                                                                                      |
   |----------------|---------------------------------------------------------------------------------------------------------------|
   | フロントエンド | Hotwire（Stimulus・Turbo） / React（TipTap専用） / Vite / TypeScript                                                |
-  | バックエンド   | Ruby 4.0.1 / Ruby on Rails 8.1.3                                                                              |
+  | バックエンド   | Ruby 4.0.10 / Ruby on Rails 8.1.4.1                                                                              |
   | データベース   | PostgreSQL（Supabase） / pg_search                                                                               |
   | インフラ       | Fly.io / Cloudflare（DNS管理・CDN、Viteビルドアセットの配信にCloudflare R2を使用）         |
   | 環境構築       | Docker                                                              |
@@ -314,3 +314,8 @@
   [^2]: [Hotwire](https://github.com/hotwired) は “HTML over the wire” を略した名前で、Turbo（リンク遷移・部分更新）と Stimulus（UI制御）を組み合わせることで、サーバー側でHTMLを生成してクライアントへ送信する設計思想のことです。BokriumではこれをTurbo（部分更新）+ Stimulus（UI操作）で実現し、JavaScript中心のSPAに頼らず、  RailsのMVC構造を保ちながらもスムーズで動的なUXを提供しています。
   [^3]: [pg_search](https://github.com/Casecommons/pg_search) は、PostgreSQLの全文検索機能を活用できる Rails用の検索ライブラリです。`tsearch` や `trigram` を通じて、日本語検索にもある程度対応できます。
   [^4]: [Excalidraw](https://github.com/excalidraw/excalidraw) は、手描き風の見た目を持つオープンソースの描画・ホワイトボードライブラリです。Bokriumでは手書きノート機能専用のVite entrypointとして組み込み、他ページのバンドルサイズに影響させない構成にしています。
+
+
+## ChatGPT / Dot 連携（MCP）
+
+外部 MCP サーバーのセットアップ、対象プラン、OAuth と安全な削除の仕組みは [MCP 連携ドキュメント](doc/chatgpt_mcp.md) を参照してください。

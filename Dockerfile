@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
-ARG RUBY_VERSION=4.0.1
+ARG RUBY_VERSION=4.0.10
 # イメージのハッシュ固定（再現性・タグ書き換え対策）
-FROM ruby:${RUBY_VERSION}-slim-trixie@sha256:24df04f7b0606fa2f83119ce2f5a16ef9b4242bec82268879b51488a4655ded2 AS base
+FROM ruby:${RUBY_VERSION}-slim-trixie@sha256:ccc3afdcf3fdf474e7faea6b82ee071e5744c1c045bbf126cc9ecd407f8ce0df AS base
 
 WORKDIR /rails
 
 # 全パッケージのバージョン固定は、Debian のセキュリティ更新時にビルドが壊れやすいため。
-# 再現性はベースイメージ (ruby:4.0.1-slim-trixie) と同一 RUN 内の apt-get update で担保する。
+# 再現性はベースイメージ (ruby:4.0.10-slim-trixie) と同一 RUN 内の apt-get update で担保する。
 # CVE-2025-15467 対策: セキュリティアップデートを適用してから他パッケージをインストールする。
 # hadolint ignore=DL3008
 RUN apt-get update -qq && \

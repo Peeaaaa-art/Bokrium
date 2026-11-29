@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bokrium 削除確認</title></head>
+<body>
+<h1>Bokrium 削除確認</h1>
+<p>以下の対象を確認してください。削除や読書記録の初期化は元に戻せません。</p>
+<dl>
+  <% @target.each do |key, value| %>
+    <dt><%= key %></dt><dd><%= value %></dd>
+  <% end %>
+</dl>
+<p>本の削除は関連するメモ、画像、手書きノート、タグの割り当て、書影も削除します。読書記録の初期化は未読に戻し、現在ページと日付を消去します。</p>
+<%= form_tag mcp_confirm_deletion_path, method: :post do %>
+  <%= hidden_field_tag :preview_token, @preview_token %>
+  <%= submit_tag "この対象の削除・初期化を許可する" %>
+<% end %>
+<p>許可しない場合はこのページを閉じてください。</p>
+</body></html>

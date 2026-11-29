@@ -1,4 +1,18 @@
 Rails.application.routes.draw do
+  # No application registration or token introspection endpoints are exposed.
+  use_doorkeeper scope: "mcp/oauth" do
+    controllers authorizations: "bokrium_mcp/authorizations", tokens: "bokrium_mcp/tokens"
+    skip_controllers :applications, :token_info, :authorized_applications
+  end
+  get "/.well-known/oauth-protected-resource/mcp", to: "bokrium_mcp/metadata#resource"
+  get "/.well-known/oauth-protected-resource", to: "bokrium_mcp/metadata#resource"
+  get "/.well-known/oauth-authorization-server", to: "bokrium_mcp/metadata#authorization_server"
+  match "/mcp", to: "bokrium_mcp/protocol#handle", via: [ :post, :get, :delete ]
+  get "/mcp/confirm-deletion", to: "bokrium_mcp/deletion_confirmations#show", as: :mcp_confirm_deletion
+  post "/mcp/confirm-deletion", to: "bokrium_mcp/deletion_confirmations#create"
+  get "/mcp/connections", to: "bokrium_mcp/connections#show", as: :mcp_connections
+  delete "/mcp/connections", to: "bokrium_mcp/connections#destroy"
+
   devise_for :users, controllers: {
     sessions: "users/sessions",
     registrations: "users/registrations",
