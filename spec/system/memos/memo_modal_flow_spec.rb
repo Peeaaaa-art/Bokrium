@@ -175,8 +175,12 @@ RSpec.describe "メモモーダル（書籍詳細→メモクリック→編集�
       find("#memoEditModal button[title='保存']:not([disabled])", wait: 10).click
 
       expect(page).to(have_current_path(book_path(book), wait: 10), -> { "current: #{page.current_path}" })
+      # The URL is unchanged during Turbo submission; wait for the newly persisted card.
+      expect(page).to have_selector(".memo-body a", text: "公式サイト", exact_text: true, wait: 10)
+      expect(page).not_to have_selector("#memoEditModal.show", wait: 10)
 
       created_memo = book.reload.memos.last
+      expect(created_memo).to be_present
       expect(created_memo.content).to include(">公式サイト</a>")
       expect(created_memo.content).to include('href="https://example.com/path"')
       expect(created_memo.content).not_to include("[公式サイト]")
@@ -202,8 +206,12 @@ RSpec.describe "メモモーダル（書籍詳細→メモクリック→編集�
       find("#memoEditModal button[title='保存']:not([disabled])", wait: 10).click
 
       expect(page).to(have_current_path(book_path(book), wait: 10), -> { "current: #{page.current_path}" })
+      # The URL is unchanged during Turbo submission; wait for the newly persisted card.
+      expect(page).to have_selector(".memo-body a", text: "新リンク", exact_text: true, wait: 10)
+      expect(page).not_to have_selector("#memoEditModal.show", wait: 10)
 
       created_memo = book.reload.memos.last
+      expect(created_memo).to be_present
       expect(created_memo.content).to include(">新リンク</a>")
       expect(created_memo.content).to include('href="https://example.com/new"')
       expect(created_memo.content).not_to include("旧リンク")
@@ -240,6 +248,7 @@ RSpec.describe "メモモーダル（書籍詳細→メモクリック→編集�
       page.execute_script("document.getElementById('memo-edit-form').requestSubmit();")
 
       expect(page).to(have_current_path(book_path(book), wait: 10), -> { "current: #{page.current_path}" })
+      expect(page).not_to have_selector("#memoEditModal.show", wait: 10)
 
       expect(created_memo.reload.content).to match(/<p>(?:&nbsp;|\u00a0){3}<\/p>/)
       expect(created_memo.content).to include("<p>後</p>")
