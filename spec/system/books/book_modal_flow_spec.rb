@@ -8,6 +8,7 @@ RSpec.describe "書籍編集・削除モーダル（書籍詳細→設定ボタ�
 
   before do
     driven_by :playwright_chrome_headless
+    block_remote_visual_assets
     sign_in user
   end
 

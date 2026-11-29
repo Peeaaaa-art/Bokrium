@@ -11,6 +11,7 @@ RSpec.describe "メモモーダル（書籍詳細→メモクリック→編集�
 
   before do
     driven_by :playwright_chrome_headless
+    block_remote_visual_assets
     sign_in user
   end
 
@@ -18,26 +19,30 @@ RSpec.describe "メモモーダル（書籍詳細→メモクリック→編集�
     before { memo }
 
     it "書式の切り替えと選択移動にツールバーのactive表示が追従する" do
+      # Wait for Bootstrap to finish the modal transition and activate its focus trap.
+      # A DOM selection made before `shown.bs.modal` can be replaced by autofocus.
+      memo.update!(content: "<p><strong>太字</strong></p><p>通常</p>")
+      visit book_path(book)
+      page.execute_script(<<~JS)
+        const modal = document.getElementById("memoEditModal");
+        modal.addEventListener("shown.bs.modal", () => { modal.dataset.systemShown = "true"; }, { once: true });
+      JS
+      find("[id='memo_#{memo.id}'] .memo-body", wait: 10).click
+      expect(page).to have_selector("#memoEditModal.show[data-system-shown='true']", wait: 10)
+      editor_selector = "#memoEditModal #rich-editor-root .ProseMirror[contenteditable='true']"
+      editor = find(editor_selector, wait: 10, match: :first)
+
       select_paragraph = lambda do |text|
-        page.execute_script(<<~JS, text)
-          const editor = document.querySelector("#memoEditModal #rich-editor-root .ProseMirror[contenteditable='true']");
-          const paragraph = Array.from(editor.querySelectorAll("p")).find(node => node.textContent === arguments[0]);
-          editor.focus();
-          const range = document.createRange();
-          range.selectNodeContents(paragraph);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-          document.dispatchEvent(new Event("selectionchange"));
-        JS
+        # Select the exact visible paragraph using real browser input, so ProseMirror
+        # receives and processes the selection rather than a synthetic DOM event.
+        find("#{editor_selector} p", text: text, exact_text: true).click
+        page.driver.with_playwright_page do |browser_page|
+          browser_page.keyboard.press("Home")
+          browser_page.keyboard.press("Shift+End")
+        end
         expect(page.evaluate_script("window.getSelection().toString()")).to eq(text)
       end
 
-      memo.update!(content: "<p><strong>太字</strong></p><p>通常</p>")
-      visit book_path(book)
-      find("[id='memo_#{memo.id}'] .memo-body", wait: 10).click
-      expect(page).to have_selector("#memoEditModal.show", wait: 10)
-      editor = find("#memoEditModal #rich-editor-root .ProseMirror[contenteditable='true']", wait: 10, match: :first)
       select_paragraph.call("太字")
 
       expect(page).to have_selector(".bubble-menu button.active", text: "B", exact_text: true)
