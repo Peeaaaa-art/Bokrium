@@ -13,10 +13,10 @@ end
 Capybara.server = :puma, { Silent: true }
 Capybara.default_max_wait_time = 10
 
-# These modal tests exercise local behavior, not remote fonts or decorative images.
+# Modal and bookshelf geometry tests exercise local behavior, not remote decorative assets.
 # WebMock isolates Rails requests; apply the same isolation to these browser assets
-# so a slow CDN cannot delay Playwright's navigation/load event.
-module ModalBrowserIsolation
+# so a slow CDN cannot delay navigation or screenshot font readiness.
+module VisualAssetIsolation
   def block_remote_visual_assets
     page.driver.with_playwright_page do |browser_page|
       browser_page.context.route(%r{^https?://(?:fonts\.googleapis\.com|fonts\.gstatic\.com|lib\.bokrium\.com)/},
@@ -26,5 +26,5 @@ module ModalBrowserIsolation
 end
 
 RSpec.configure do |config|
-  config.include ModalBrowserIsolation, type: :system
+  config.include VisualAssetIsolation, type: :system
 end
