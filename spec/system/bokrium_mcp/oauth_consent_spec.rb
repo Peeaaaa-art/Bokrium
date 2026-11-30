@@ -38,23 +38,29 @@ RSpec.describe "Bokrium MCP OAuth consent", type: :system do
   end
 
   it "accepts the user's consent in a browser without sending a referrer to the OAuth client" do
-    callback_referer = nil
     page.driver.with_playwright_page do |browser_page|
-      # Never navigate to an external service during the test.
-      browser_page.context.route("#{redirect_uri}?**", ->(route, request) {
-        callback_referer = request.headers["referer"]
-        route.fulfill(status: 200, contentType: "text/plain", body: "Test callback received")
-      })
+      # The reserved test hostname is never an actual OAuth client service.
+      callback_pattern = /^#{Regexp.escape(redirect_uri)}\?/
+      browser_page.context.route(callback_pattern, ->(route, _request) { route.abort })
+      visit "/mcp/oauth/authorize?#{URI.encode_www_form(auth_params)}"
+      expect(page).to have_text("Bokrium への接続を許可しますか？")
+      expect(page).to have_text("Test OAuth client")
+
+      callback_request = nil
+      consent_response = browser_page.expect_response(->(response) {
+        URI.parse(response.url).path == "/mcp/oauth/authorize" && response.request.method == "POST"
+      }) do
+        callback_request = browser_page.expect_request(callback_pattern) do
+          click_button "許可する"
+        end
+      end
+      expect(consent_response.status).to eq(302)
+      expect(consent_response.headers["referrer-policy"]).to eq("same-origin")
+      callback = URI.parse(consent_response.headers.fetch("location"))
+      expect(callback.host).to eq("oauth-client.example.test")
+      expect(URI.decode_www_form(callback.query).to_h).to include("state" => "test-state", "iss" => issuer)
+      expect(callback_request.headers).not_to have_key("referer")
     end
-    visit "/mcp/oauth/authorize?#{URI.encode_www_form(auth_params)}"
-    expect(page).to have_text("Bokrium への接続を許可しますか？")
-    expect(page).to have_text("Test OAuth client")
-    click_button "許可する"
-    expect(page).to have_text("Test callback received")
-    callback = URI.parse(page.current_url)
-    expect(callback.host).to eq("oauth-client.example.test")
-    expect(URI.decode_www_form(callback.query).to_h).to include("state" => "test-state", "iss" => issuer)
-    expect(callback_referer).to be_nil
     expect(Doorkeeper::AccessGrant.where(application_id: application.id, resource_owner_id: user.id).count).to eq(1)
   end
 end
