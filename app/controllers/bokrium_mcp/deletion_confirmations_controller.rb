@@ -22,7 +22,7 @@ module BokriumMcp
 
     def private_response
       response.headers["Cache-Control"] = "no-store"
-      response.headers["Referrer-Policy"] = "no-referrer"
+      response.headers["Referrer-Policy"] = "same-origin"
     end
 
     def invalid_request

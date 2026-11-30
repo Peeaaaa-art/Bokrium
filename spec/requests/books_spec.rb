@@ -84,6 +84,15 @@ RSpec.describe "Books", type: :request do
   end
 
   describe "PATCH /books/:id" do
+    it "読了日を編集して詳細画面に表示できる" do
+      book = create(:book, user: user)
+      patch book_path(book), params: { book: { finished_on: "2026-11-29" } }
+      expect(response).to redirect_to(book_path(book))
+      expect(book.reload.finished_on).to eq(Date.new(2026, 11, 29))
+      follow_redirect!
+      expect(response.body).to include("読了日: 2026-11-29")
+    end
+
     it "書籍の情報を更新できる & フラッシュ表示" do
       book = create(:book, user: user, title: "古いタイトル")
       long_title = "新しいタイトルに関する考察を繰り返し述べることで理解を深める試み"

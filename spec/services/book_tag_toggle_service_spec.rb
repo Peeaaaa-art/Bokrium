@@ -57,7 +57,10 @@ RSpec.describe BookTagToggleService, type: :service do
 
     context '保存時に例外が発生する場合' do
       before do
-        allow(book.book_tag_assignments).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(BookTagAssignment.new))
+        assignments = book.book_tag_assignments
+        # The row lock reloads the book. Keep the injected association failure attached.
+        allow(book).to receive(:book_tag_assignments).and_return(assignments)
+        allow(assignments).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(BookTagAssignment.new))
       end
 
       it 'falseを返し、flashにエラーメッセージを設定する' do

@@ -3,8 +3,6 @@ class SearchController < ApplicationController
   rate_limit to: 30, within: 1.minute
 
   SEARCH_TYPES = %w[isbn author title].freeze
-  APIs = %i[ OpenBdService RakutenService GoogleBooksService NdlService ]
-            .map { |name| BookApis.const_get(name) }
 
   def index
     type = params[:type]
@@ -139,35 +137,7 @@ class SearchController < ApplicationController
     end
   end
 
-  # ISBN→書誌情報はほぼ不変のため、ヒットした結果のみキャッシュする
-  # (未ヒットのISBNは後から流通し始めることがあるためキャッシュしない)
   def fetch_book_info(isbn)
-    cache_key = "book_info/v1/#{isbn}"
-    cached = Rails.cache.read(cache_key)
-    return cached if cached.present?
-
-    result = {}
-
-    APIs.each do |api|
-      data = api.fetch(isbn)
-      next unless data
-
-      data.compact.each do |key, value|
-        result[key] = value if result[key].blank?
-      end
-
-      break if complete?(result)
-    end
-
-    result = result.presence
-    Rails.cache.write(cache_key, result, expires_in: 30.days) if result
-    result
-  end
-
-  def complete?(data)
-    data[:title].present? &&
-    data[:author].present? &&
-    data[:publisher].present? &&
-    data[:book_cover].present?
+    BookApis::IsbnLookup.fetch(isbn)
   end
 end

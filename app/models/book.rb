@@ -29,6 +29,7 @@ class Book < ApplicationRecord
   validates :current_page,
           numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 50_560, message: ": 現在のページは50560ページ以下で入力してください" },
           allow_nil: true
+  validate :current_page_within_total, if: -> { will_save_change_to_page? || will_save_change_to_current_page? }
   validates :price,
           numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1_000_000, message: ": 金額は100万円以下で指定してください" },
           allow_blank: true
@@ -131,6 +132,14 @@ class Book < ApplicationRecord
   }
 
   private
+
+  # A zero or missing total is treated as unknown, just as in reading_progress_ratio.
+  # Do not block unrelated updates to pre-existing inconsistent data.
+  def current_page_within_total
+    if page.to_i.positive? && current_page && current_page > page
+      errors.add(:current_page, "は総ページ数以下で入力してください")
+    end
+  end
 
   def normalize_isbn
     self.isbn = nil if isbn.blank?

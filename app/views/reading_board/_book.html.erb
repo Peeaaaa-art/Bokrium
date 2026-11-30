@@ -45,7 +45,7 @@
         <div class="col-4">
           <%= f.label :current_page, "現在ページ", class: "form-label small mb-1" %>
           <%= f.number_field :current_page, value: book.current_page, min: 0,
-                max: (book.page.presence || 50_560), class: "form-control form-control-sm" %>
+                max: (book.page.to_i.positive? ? book.page : 50_560), class: "form-control form-control-sm" %>
         </div>
         <div class="col-2 d-grid">
           <%= f.submit "更新", class: "btn btn-sm btn-primary" %>

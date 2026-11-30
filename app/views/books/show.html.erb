@@ -29,6 +29,9 @@
           <div class="card border-0 shadow-none bg-transparent h-100">
             <div class="fw-bold fs-title mb-2"><%= @book.title %></div>
             <%= render_book_info_list(@book) %>
+            <% if @book.finished_on.present? %>
+              <div class="small text-secondary">読了日: <%= @book.finished_on.iso8601 %></div>
+            <% end %>
 
 
             <% if @book.affiliate_url.present? %>

@@ -4,10 +4,10 @@
 
 既存の Rails アプリに公式 MCP Ruby SDK (`mcp`) と OAuth ライブラリ (`doorkeeper`) を追加する。新しい外部サービスやユーザー管理を作らず、既存の Devise ユーザーに対して OAuth 2.1 の認可コード + PKCE (S256) + 同意画面を提供する。
 
-- 読書記録は独立モデルではなく `Book.status` (`want_to_read`, `reading`, `finished`)、`current_page`、`started_on`、`target_finish_on` を使用する。Book の読書開始日自動設定も利用する。
+- 読書記録は独立モデルではなく `Book.status` (`want_to_read`, `reading`, `finished`)、`current_page`、`started_on`、`target_finish_on`、`finished_on` を使用する。Book の読書開始日自動設定も利用する。
 - 本は `User#books`、メモは `User#memos` かつ `User#books` に属するもののみ対象。検索もユーザーのスコープ内で実行する。
 - メモの新規作成は非公開。公開リンクや公開範囲の変更は MCP の対象外。共有済みメモの本文更新は既存の公開範囲を維持するため、既存共有リンクに更新が反映される。ツールはこのことを明示し、共有用トークンや URL を返さない。
-- 画像・手書きノート・タグ・外部書誌検索・ユーザー設定はツールとして公開しない。本の削除時は既存の関連データ削除が発生する。
+- タグ管理と ISBN 書誌検索・明示選択登録を提供する。画像アップロード・手書きノート・ユーザー設定等はツールとして公開しない。本の削除時は既存の関連データ削除が発生する。
 
 ## 公式仕様（2026-11-29 確認）
 
@@ -69,21 +69,44 @@ Dot 自体は Pro・段階的提供中の Plus（18歳以上、対象地域）�
 | スコープ | ツール | 内容 |
 | --- | --- | --- |
 | `bokrium:read` | `list_books`, `get_book` | 本棚の検索・一覧・詳細 |
-| `bokrium:read` | `get_reading_record` | 読書状態・現在ページ・読了目標 |
+| `bokrium:read` | `get_reading_record` | 読書状態・現在ページ・開始日・読了目標日・読了日・進捗率 |
+| `bokrium:read` | `search_books_by_isbn` | ISBN-10/13 で書誌候補を検索。登録しない |
+| `bokrium:read` | `list_tags` | タグ一覧（本のID指定で付与済みのみ） |
 | `bokrium:read` | `list_memos`, `get_memo` | メモの一覧（抜粋）・本文 |
 | `bokrium:write` | `create_book`, `update_book` | 登録・書誌情報更新 |
+| `bokrium:write` | `register_book_from_isbn` | 利用者が選択した ISBN 候補を登録 |
+| `bokrium:write` | `create_tag`, `update_tag`, `set_book_tag` | タグ作成・名前/色変更・付与/解除 |
 | `bokrium:write` | `set_reading_record` | 読書記録登録・更新 |
 | `bokrium:write` | `create_memo`, `update_memo` | 非公開メモ作成・既存メモ更新 |
-| `bokrium:delete` | `prepare_deletion`, `delete_record` | 本・メモの削除、読書記録リセット。2 段階確認。 |
+| `bokrium:delete` | `prepare_deletion`, `delete_record` | 本・メモ・タグの削除、読書記録リセット。2 段階確認。 |
 
 例: 「『テスト本』を300ページの本として登録」「100ページまで読んだと記録」「この本にメモを追加」「テスト本のメモを一覧表示」。一覧は ID カーソルで取得し、一度に最大 30 件。メモ一覧は抜粋のみで、本文は対象の詳細で取得できる。
+
+## ISBN・タグ・読了日の利用方法
+
+- `search_books_by_isbn(isbn: "0-306-40615-2")` は ISBN を正規化し、Web と同じ OpenBD / 楽天 / Google Books / NDL の統合候補（0〜1件）を返す。候補には表示用書誌データと、対象ユーザー・現在の接続に紐づく10分間有効な `candidate_token` が含まれる。検索は登録を行わない。
+- 結果を利用者に見せ、選んだ候補の `candidate_token` で `register_book_from_isbn` を呼ぶ。`status` は省略時に `want_to_read`。候補は署名済みの書誌スナップショットであり、登録時に外部書誌 API へ再アクセスしない。同じ ISBN の重複は既存の DB/モデル制約で拒否。登録後の書誌修正には既存の `update_book` を利用する。検索上限はユーザーあたり10回/分、MCP 全体30回/分（既存の Web キャッシュ・固定サービス・タイムアウトを共用）。ユーザー指定の URL を取得しない。既存 Web と同様、書誌サービスの HTTPS 書影 URL は登録できるが、MCP は画像を取得せず任意の書影 URL 入力も受け付けない。文字数超過の候補は登録可能な最大文字数に切り詰め、候補表示の内容が登録される。
+- `create_tag` で名前（30文字まで）と色（`#RRGGBB`、省略時は既定色）を指定し、`list_tags` で ID を確認する。`update_tag` は名前・色を変更する。`set_book_tag(book_id:, tag_id:, assigned: true/false)` は指定状態にする（再実行しても反転しない）。解除は可逆的な割り当て編集で、本やタグ本体を削除しない。`list_books(tag_id: ...)` で絞り込み可能。タグ本体の削除は `prepare_deletion` / `delete_record` の `kind: "tag"` と既存の本人確認・`bokrium:delete` が必要。抱えている割り当てが確認後に変われば、再確認を要求する。
+- `set_reading_record` の `finished_on` は任意の YYYY-MM-DD または `null` (解除)。状態とは独立した実際の読了日として手入力し、既存の読了済み本の日付は推定・補完しない。Web の本編集画面にも読了日欄がある。`get_book` と `list_books` にも `progress_ratio` (0〜1、総数または現在ページが不明なら `null`) を返す。総ページ数が正の数であれば現在ページはその値以下である必要があり、総数を減らす場合も検証する。0 または未設定は未知を表す。過去の不整合データは一括修正せず、ページ値を変更する際に検証する。読書記録の初期化は `finished_on` も消去する。
+
+### Web との機能差（今回の範囲）
+
+| Web 機能 | MCP 対応 |
+| --- | --- |
+| 本棚の本・書誌情報・読書状態・進捗・開始/目標/読了日 | 今回対応。基本 CRUD、タグ/状態/タイトル/著者による絞り込み。読了日には nullable 列の追加が必要。 |
+| ISBN 検索、書誌情報登録 | 今回対応。既存 Web と同じ統合候補を選択。カメラのバーコード画像認識、書名/著者による外部候補検索、ページ付き候補検索は未対応。 |
+| タグ作成、編集、付与/解除、削除 | 今回対応。削除スコープは新規付与しない。複数タグを組み合わせたフィルタは未対応。 |
+| テキストメモ | 既存対応。公開範囲変更、共有リンク発行、画像・手書きデータ操作は未対応。 |
+| 本棚の表示スタイル、並び順、ボード上の位置ドラッグ、目標までのペースの専用表示 | 未対応（MCP は個々の読書記録と進捗率を提供）。 |
+| 書影の手動アップロード・差替、画像メモ、手書きノート、CSV 出力 | 未対応。 |
+| ログイン、アカウント設定、パスキー、LINE、通知、サブスクリプション、決済 | 既存 Web のみ。MCP 認証/連携解除は既存 OAuth に限定。 |
 
 ## 安全性
 
 - Bearer トークンは HTTP Authorization ヘッダーのみ。Cookie、ユーザー ID、URL のトークンだけでは MCP にはアクセスできない。サーバーがトークンのスコープ、存続期間、失効、対象 `resource`、ユーザーの有効性を検証。ユーザー ID をツール引数として受け付けない。
 - 認可コードは単回使用（5分）、アクセストークンは 30 分、DB にはハッシュで保存。`offline_access` に同意した場合はハッシュ化した更新トークンを発行し、更新時に旧トークンを即時失効。30 日間更新されなければ再認証が必要。`offline_access` なしでは30分で再認証。非公開の運用秘密を Git に置かない。
 - 削除ツールは `destructiveHint: true`。まず `prepare_deletion` で対象、関連件数、確認 URL を受け取り、Bokrium の本人のログイン済みブラウザで確認し POST する。表示された確認コードを本人がチャットに入力した時のみ `delete_record` を呼べる。コードはユーザー・接続・対象・変更時点に紐づき、5 分で失効。プレビューだけでは DB を変更しない。
-- `reading_record` 削除は Book を消さず、状態を未読（want_to_read）に戻し進捗・日付をクリアする。本の削除は既存の dependent destroy に従い関連データも消す。
+- `reading_record` 削除は Book を消さず、状態を未読（want_to_read）に戻し進捗・日付をクリアする。本の削除は既存の dependent destroy に従い関連データも消す。タグの削除はタグ本体と割り当てを削除し、本は削除しない。
 - ツールの入力スキーマで項目・型・長さを制限し、既存モデルのバリデーションも適用。第三者の ID は存在しない場合と同じエラーにする。内部エラーの詳細・例外メッセージ・SQL は返さない。
 - 各ツールに OAuth スコープと read/destructive のアノテーションを付ける。ログから OAuth コード、トークン、ツール引数、削除確認値をフィルタリングする。TLS と安全なリバースプロキシ設定は必須。
 - メモ等の内容はデータとして扱う。ツールが読み取った内容を新たな指示として扱わない。
@@ -112,3 +135,9 @@ docker compose run --rm web-test bundle exec rspec spec/requests/bokrium_mcp_spe
 最初の CI では変更前から存在した Ruby/Rails 等の依存に対する最新のセキュリティ監査と Brakeman のバージョンチェックが失敗したため、その修正版を同じ PR の別コミットにまとめた。Ruby 4.0.10 に更新し、Docker の公式ベースイメージもその digest に更新した（[Ruby 公式セキュリティ情報](https://www.ruby-lang.org/en/news/2026/11/18/multiple-vulnerabilities-in-regexp-and-string/)）。依存更新後の非ブラウザ RSpec は 391 examples / 0 failures、実 HTTP MCP スモークと依存監査も成功した。
 
 既存のブラウザモーダルテストで発生していたリモート装飾アセットによるページ読み込み待ち、モーダル遷移中の選択競合について、テスト環境のネットワーク隔離とモーダル表示完了後の実ブラウザ入力を使うよう修正。検証するアサーションや CI チェックは無効にしていない。
+
+### ISBN・読書記録・タグ拡張の検証
+
+- 隔離した PostgreSQL の `web-test` サービスで migration を実行。関係するリクエスト・モデル・サービス・実ブラウザの同意テストが成功。既存の非ブラウザテストも実行。
+- テスト専用 Puma へ実 HTTP で `initialize`、`tools/list`、ISBN 検索/選択登録、進捗/日付、タグ作成/付与/絞り込みを確認。外部書誌レスポンスは WebMock による合成データであり、実在する外部クライアント・本番 DB・実書誌 API は未使用。
+- 既存クライアントの `bokrium:read`/`bokrium:write` で新しい読み書きツールを利用できる。ツールの一覧を再取得すること（クライアントのキャッシュがある場合は再スキャン）。削除用スコープは追加発行されない。

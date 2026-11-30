@@ -154,6 +154,133 @@ RSpec.describe "Bokrium MCP", type: :request do
     expect(call_tool("set_reading_record", { book_id: id, started_on: "2026-02-30" })["isError"]).to eq(true)
   end
 
+  it "validates progress against known totals and reads, writes and clears the completion date" do
+    link(scope: "bokrium:read bokrium:write")
+    book = create(:book, user: user, page: 100)
+    expect(call_tool("set_reading_record", { book_id: book.id, current_page: 101 })["isError"]).to eq(true)
+    expect(book.reload.current_page).to be_nil
+    record = ok_tool("set_reading_record", { book_id: book.id, status: "finished", current_page: 100, finished_on: "2026-11-29" })
+    expect(record).to include("finished_on" => "2026-11-29", "progress_ratio" => 1.0)
+    expect(ok_tool("get_book", { book_id: book.id })).to include("finished_on" => "2026-11-29", "progress_ratio" => 1.0)
+    expect(ok_tool("list_books").fetch("items").sole).to include("finished_on" => "2026-11-29", "progress_ratio" => 1.0)
+    expect(ok_tool("get_reading_record", { book_id: book.id })["finished_on"]).to eq("2026-11-29")
+    expect(call_tool("update_book", { book_id: book.id, page: 99 })["isError"]).to eq(true)
+    expect(book.reload.page).to eq(100)
+    expect(call_tool("set_reading_record", { book_id: book.id, finished_on: "2026-02-30" })["isError"]).to eq(true)
+    expect(ok_tool("set_reading_record", { book_id: book.id, finished_on: nil })["finished_on"]).to be_nil
+    ok_tool("update_book", { book_id: book.id, page: nil })
+    expect(ok_tool("set_reading_record", { book_id: book.id, current_page: 120 })["progress_ratio"]).to be_nil
+  end
+
+  it "searches a normalized ISBN without writing, then registers the selected catalog candidate" do
+    link(scope: "bokrium:read bokrium:write")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    isbn = "9780306406157"
+    catalog = { summary: { title: "Catalog test", author: "Author", publisher: "Publisher", isbn: isbn, page: "250", cover: "https://example.test/book.jpg" } }
+    lookup = stub_request(:get, "https://api.openbd.jp/v1/get?isbn=#{isbn}").to_return(status: 200, body: [ catalog ].to_json)
+    expect(call_tool("search_books_by_isbn", { isbn: "12345" })["isError"]).to eq(true)
+    expect(user.books.count).to eq(0)
+    result = ok_tool("search_books_by_isbn", { isbn: "0-306-40615-2" })
+    expect(result["isbn"]).to eq(isbn)
+    candidate = result.fetch("candidates").sole
+    expect(candidate).to include("title" => "Catalog test", "isbn" => isbn, "page" => 250)
+    expect(user.books.count).to eq(0)
+    expect(ok_tool("search_books_by_isbn", { isbn: isbn }).fetch("candidates").size).to eq(1)
+    expect(lookup).to have_been_requested.once
+    registered = ok_tool("register_book_from_isbn", { candidate_token: candidate.fetch("candidate_token"), status: "reading" })
+    expect(registered).to include("isbn" => isbn, "page" => 250, "status" => "reading")
+    expect(user.books.find(registered.fetch("id")).book_cover).to eq("https://example.test/book.jpg")
+    expect(call_tool("register_book_from_isbn", { candidate_token: candidate.fetch("candidate_token") })["isError"]).to eq(true)
+    expect(user.books.count).to eq(1)
+  end
+
+  it "bounds catalog searches and requires write scope to register a candidate" do
+    link(scope: "bokrium:read")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    isbn = "9780306406157"
+    allow(BookApis::IsbnLookup).to receive(:fetch).with(isbn).and_return({ title: "Catalog test", isbn: isbn })
+    result = ok_tool("search_books_by_isbn", { isbn: isbn })
+    token = result.fetch("candidates").sole.fetch("candidate_token")
+    expect(call_tool("register_book_from_isbn", { candidate_token: token })["isError"]).to eq(true)
+    9.times { ok_tool("search_books_by_isbn", { isbn: isbn }) }
+    expect(call_tool("search_books_by_isbn", { isbn: isbn })["isError"]).to eq(true)
+    expect(BookApis::IsbnLookup).to have_received(:fetch).exactly(10).times
+    expect(user.books.count).to eq(0)
+  end
+
+  it "returns an empty catalog result and expires previously selected candidates" do
+    link(scope: "bokrium:read bokrium:write")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    isbn = "9780306406157"
+    allow(BookApis::IsbnLookup).to receive(:fetch).with(isbn).and_return(nil, { title: "Catalog test", isbn: isbn })
+    expect(ok_tool("search_books_by_isbn", { isbn: isbn }).fetch("candidates")).to be_empty
+    candidate = ok_tool("search_books_by_isbn", { isbn: isbn }).fetch("candidates").sole
+    travel 11.minutes do
+      expect(call_tool("register_book_from_isbn", { candidate_token: candidate.fetch("candidate_token") })["isError"]).to eq(true)
+    end
+    expect(user.books.count).to eq(0)
+  end
+
+  it "keeps ISBN selections scoped to the connection that searched" do
+    link(scope: "bokrium:read bokrium:write")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    isbn = "9780306406157"
+    allow(BookApis::IsbnLookup).to receive(:fetch).with(isbn).and_return({ title: "Catalog test", isbn: isbn })
+    candidate = ok_tool("search_books_by_isbn", { isbn: isbn }).fetch("candidates").sole
+    original_bearer = @bearer
+    delete destroy_user_session_path
+    login(other)
+    code = authorize(scope: "bokrium:read bokrium:write")
+    exchange(code)
+    other_bearer = response.parsed_body.fetch("access_token")
+    expect(call_tool("register_book_from_isbn", { candidate_token: candidate.fetch("candidate_token") }, bearer: other_bearer)["isError"]).to eq(true)
+    expect(other.books.count).to eq(0)
+    expect(ok_tool("register_book_from_isbn", { candidate_token: candidate.fetch("candidate_token") }, bearer: original_bearer)["isbn"]).to eq(isbn)
+  end
+
+  it "creates, edits, lists, assigns and unassigns owned tags without deleting the tag or book" do
+    link(scope: "bokrium:read bokrium:write")
+    book = create(:book, user: user)
+    foreign_book = create(:book, user: other)
+    foreign_tag = create(:user_tag, user: other, name: "Other tag")
+    tag = ok_tool("create_tag", { name: "Science", color: "#123456" })
+    id = tag.fetch("id")
+    expect(call_tool("create_tag", { name: "Science", color: "#ffffff" })["isError"]).to eq(true)
+    expect(ok_tool("update_tag", { tag_id: id, name: "Research" })).to include("name" => "Research", "color" => "#123456")
+    expect(ok_tool("list_tags").fetch("items").map { |t| t["id"] }).to eq([ id ])
+    2.times { expect(ok_tool("set_book_tag", { book_id: book.id, tag_id: id, assigned: true })["assigned"]).to eq(true) }
+    expect(book.book_tag_assignments.count).to eq(1)
+    expect(ok_tool("list_tags", { book_id: book.id }).fetch("items").sole["id"]).to eq(id)
+    expect(ok_tool("list_books", { tag_id: id }).fetch("items").sole["id"]).to eq(book.id)
+    expect(call_tool("set_book_tag", { book_id: foreign_book.id, tag_id: id, assigned: true })["isError"]).to eq(true)
+    expect(call_tool("set_book_tag", { book_id: book.id, tag_id: foreign_tag.id, assigned: true })["isError"]).to eq(true)
+    expect(call_tool("update_tag", { tag_id: foreign_tag.id, name: "No" })["isError"]).to eq(true)
+    expect(call_tool("list_tags", { book_id: foreign_book.id })["isError"]).to eq(true)
+    expect(call_tool("list_books", { tag_id: foreign_tag.id })["isError"]).to eq(true)
+    expect(call_tool("prepare_deletion", { kind: "tag", id: id })["isError"]).to eq(true)
+    2.times { expect(ok_tool("set_book_tag", { book_id: book.id, tag_id: id, assigned: false })["assigned"]).to eq(false) }
+    expect(book.book_tag_assignments.count).to eq(0)
+    expect(UserTag.exists?(id)).to eq(true)
+    expect(Book.exists?(book.id)).to eq(true)
+  end
+
+  it "uses the existing browser-confirmed deletion path for a tag and preserves the book" do
+    link
+    book = create(:book, user: user)
+    tag = create(:user_tag, user: user)
+    ok_tool("set_book_tag", { book_id: book.id, tag_id: tag.id, assigned: true })
+    code = approve("tag", tag.id)
+    another = create(:book, user: user)
+    ok_tool("set_book_tag", { book_id: another.id, tag_id: tag.id, assigned: true })
+    expect(call_tool("delete_record", { kind: "tag", id: tag.id, confirmation_code: code })["isError"]).to eq(true)
+    code = approve("tag", tag.id)
+    expect(UserTag.exists?(tag.id)).to eq(true)
+    ok_tool("delete_record", { kind: "tag", id: tag.id, confirmation_code: code })
+    expect(UserTag.exists?(tag.id)).to eq(false)
+    expect(book.book_tag_assignments.count).to eq(0)
+    expect(Book.exists?(book.id)).to eq(true)
+  end
+
   it "preserves the existing visibility of shared memos without returning public tokens" do
     link
     book = create(:book, user: user)
@@ -200,7 +327,7 @@ RSpec.describe "Bokrium MCP", type: :request do
 
   it "requires a real, logged-in browser approval before deleting and clearing records" do
     link
-    book = create(:book, user: user, status: :reading, current_page: 100)
+    book = create(:book, user: user, status: :reading, current_page: 100, finished_on: Date.new(2026, 11, 29))
     memo = create(:memo, user: user, book: book)
     expect(call_tool("delete_record", { kind: "memo", id: memo.id, confirmation_code: "fake" })["isError"]).to eq(true)
     expect(Memo.exists?(memo.id)).to eq(true)
@@ -211,7 +338,7 @@ RSpec.describe "Bokrium MCP", type: :request do
     expect(call_tool("delete_record", { kind: "memo", id: memo.id, confirmation_code: code })["isError"]).to eq(true)
     clear_code = approve("reading_record", book.id)
     ok_tool("delete_record", { kind: "reading_record", id: book.id, confirmation_code: clear_code })
-    expect(book.reload).to have_attributes(status: "want_to_read", current_page: nil, started_on: nil)
+    expect(book.reload).to have_attributes(status: "want_to_read", current_page: nil, started_on: nil, finished_on: nil)
     create(:memo, user: user, book: book)
     book_code = approve("book", book.id)
     book.update!(title: "changed since approval")
