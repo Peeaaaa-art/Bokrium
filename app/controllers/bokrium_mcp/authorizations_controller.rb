@@ -6,7 +6,9 @@ module BokriumMcp
 
     def validate_mcp_request
       response.headers["Cache-Control"] = "no-store"
-      response.headers["Referrer-Policy"] = "no-referrer"
+      # Preserve the browser Origin on same-origin consent submissions without
+      # leaking the authorization URL to the external OAuth callback.
+      response.headers["Referrer-Policy"] = "same-origin"
       return head :not_found unless Settings.issuer
       head :bad_request unless params[:resource] == Settings.resource && params[:response_type] == "code" &&
         params[:code_challenge_method] == "S256" && params[:code_challenge].is_a?(String) &&
