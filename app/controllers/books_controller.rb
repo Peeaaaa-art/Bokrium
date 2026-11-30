@@ -141,7 +141,7 @@ class BooksController < ApplicationController
   end
 
   def book_params
-    params.expect(book: [ :isbn, :title, :publisher, :page, :book_cover, :author, :price, :status, :book_cover_s3, :affiliate_url ])
+    params.expect(book: [ :isbn, :title, :publisher, :page, :book_cover, :author, :price, :status, :book_cover_s3, :affiliate_url, :finished_on ])
   end
 
   def respond_success(message, redirect_path = search_books_path)

@@ -156,6 +156,27 @@ RSpec.describe Book, type: :model do
     end
   end
 
+  describe "現在ページと総ページ数の整合性" do
+    it "総ページ数が既知なら現在ページが超過しない" do
+      expect(build(:book, page: 100, current_page: 100)).to be_valid
+      expect(build(:book, page: 100, current_page: 101)).not_to be_valid
+    end
+
+    it "総ページ数が未設定または0の場合は現在ページを記録できる" do
+      expect(build(:book, page: nil, current_page: 100)).to be_valid
+      expect(build(:book, page: 0, current_page: 100)).to be_valid
+    end
+
+    it "既存の不整合データを無関係な編集で変更せず、進捗の変更時は検証する" do
+      book = create(:book, page: 100, current_page: 90)
+      book.update_columns(current_page: 110)
+      expect(book.update(title: "updated title")).to eq(true)
+      expect(book.update(page: 105)).to eq(false)
+      expect(book.reload.current_page).to eq(110)
+      expect(book.update(current_page: 100)).to eq(true)
+    end
+  end
+
   describe "current_page のバリデーション" do
     it "nil を許可する" do
       expect(build(:book, current_page: nil)).to be_valid

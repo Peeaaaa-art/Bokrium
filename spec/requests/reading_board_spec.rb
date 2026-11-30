@@ -161,6 +161,14 @@ RSpec.describe "ReadingBoard", type: :request do
         expect(book.reload.current_page).to be_nil
       end
 
+      it "総ページ数より大きい現在ページを保存しない" do
+        book.update!(page: 100)
+        patch book_reading_schedule_path(book), params: { book: { current_page: 101 } },
+          headers: { "Accept" => "text/vnd.turbo-stream.html" }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(book.reload.current_page).to be_nil
+      end
+
       it "他ユーザーの本は更新できない(404)" do
         others = FactoryBot.create(:book, user: other_user, status: :reading)
         patch book_reading_schedule_path(others), params: { book: { current_page: 10 } }

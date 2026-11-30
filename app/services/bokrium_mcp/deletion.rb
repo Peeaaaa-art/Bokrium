@@ -1,7 +1,7 @@
 module BokriumMcp
   class Deletion
     class Invalid < StandardError; end
-    KINDS = %w[book memo reading_record].freeze
+    KINDS = %w[book memo reading_record tag].freeze
     TTL = 5.minutes
 
     def initialize(user)
@@ -34,10 +34,12 @@ module BokriumMcp
         # Prevent associated edits during the final check and cascade.
         if kind == "book"
           [ record.memos, record.images, record.handwritten_notes, record.book_tag_assignments ].each { |relation| relation.lock.load }
+        elsif kind == "tag"
+          record.book_tag_assignments.lock.load
         end
         raise Invalid unless data == payload(kind, record, access_token_id)
         if kind == "reading_record"
-          record.update!(status: :want_to_read, current_page: nil, started_on: nil, target_finish_on: nil)
+          record.update!(status: :want_to_read, current_page: nil, started_on: nil, target_finish_on: nil, finished_on: nil)
         else
           record.destroy!
         end
@@ -55,6 +57,8 @@ module BokriumMcp
       case kind
       when "book", "reading_record"
         @user.books.find(id)
+      when "tag"
+        @user.user_tags.find(id)
       when "memo"
         @user.memos.where(book_id: @user.books.select(:id)).find(id)
       else
@@ -81,6 +85,8 @@ module BokriumMcp
           snapshot << relation.order(:id).pluck(:id, :updated_at)
         end
         snapshot << record.book_cover_s3_attachment&.id
+      elsif kind == "tag"
+        snapshot << record.book_tag_assignments.order(:id).pluck(:id, :updated_at)
       end
       { "kind" => kind, "id" => record.id, "user_id" => @user.id, "access_token_id" => access_token_id,
         "fingerprint" => Digest::SHA256.hexdigest(snapshot.to_json) }
@@ -91,7 +97,12 @@ module BokriumMcp
         { kind: kind, id: record.id, book_id: record.book_id, content: record.content.to_s.truncate(150) }
       elsif kind == "reading_record"
         { kind: kind, id: record.id, title: record.title, status: record.status, current_page: record.current_page,
-          started_on: record.started_on, target_finish_on: record.target_finish_on }
+          started_on: record.started_on, target_finish_on: record.target_finish_on, finished_on: record.finished_on }
+      elsif kind == "tag"
+        assignments = record.book_tag_assignments
+        raise Invalid if assignments.where.not(user_id: @user.id).exists? ||
+          assignments.where.not(book_id: @user.books.select(:id)).exists?
+        { kind: kind, id: record.id, name: record.name, books: assignments.count }
       else
         # Do not cascade into another user's data, even if an inconsistent legacy association exists.
         raise Invalid if record.memos.where.not(user_id: @user.id).exists? ||
