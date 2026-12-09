@@ -1,0 +1,9 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bokrium メモ共有確認</title></head>
+<body><h1>Bokrium メモ共有確認</h1>
+<p>リンク限定を許可すると、リンクを知る人がこのメモを閲覧できます。非公開を選ぶと閲覧できなくなります。</p>
+<dl><% @target.each do |key, value| %><dt><%= key %></dt><dd><%= value %></dd><% end %></dl>
+<%= form_tag mcp_confirm_sharing_path, method: :post do %>
+  <%= hidden_field_tag :preview_token, @preview_token %>
+  <%= submit_tag "このメモの共有設定を許可する" %>
+<% end %>
+<p>許可しない場合はこのページを閉じてください。</p></body></html>

@@ -141,3 +141,14 @@ docker compose run --rm web-test bundle exec rspec spec/requests/bokrium_mcp_spe
 - 隔離した PostgreSQL の `web-test` サービスで migration を実行。関係するリクエスト・モデル・サービス・実ブラウザの同意テストが成功。既存の非ブラウザテストも実行。
 - テスト専用 Puma へ実 HTTP で `initialize`、`tools/list`、ISBN 検索/選択登録、進捗/日付、タグ作成/付与/絞り込みを確認。外部書誌レスポンスは WebMock による合成データであり、実在する外部クライアント・本番 DB・実書誌 API は未使用。
 - 既存クライアントの `bokrium:read`/`bokrium:write` で新しい読み書きツールを利用できる。ツールの一覧を再取得すること（クライアントのキャッシュがある場合は再スキャン）。削除用スコープは追加発行されない。
+
+## 書籍検索・振り返り・本棚管理の拡張
+
+- `search_books_by_title_or_author` は `type: title/author`, `engine: rakuten/google`, `page: 1..10` で固定の既存書誌サービスを検索。利用者に候補を提示し、選んだものを `register_book_from_search(candidate_token:)` で登録する。ISBN 検索と同じ署名・10分の期限・接続単位の制限・ユーザー10回/分、全体30回/分を共用する。任意のURLを取得しない。
+- `search_memos(query:, book_id:, visibility:, page:, limit:)` で自分のメモを横断検索し、`random_memos(count:, book_id:)` で最大9件の振り返り候補を取得する。どちらも抜粋と本の情報を返し、全文は `get_memo` で読む。
+- `get_reading_record` は残りページ、目標日までの日数、必要な日次ペース、スケジュール状態も返す。`list_reading_plan` は読書中の本を目標日順に取得する。
+- `list_books` は `tag_ids` (いずれかに一致)、`memo_visibility`、`sort` (`newest`, `oldest`, `title_asc`, `author_asc`, `latest_memo`) を追加。並び順指定時は `page`/`next_page` で取得し、従来の `after_id` と併用しない。指定なしの既存のID順カーソルは変えない。
+- `get_book_cover` は自分の本の公開書影URL（公開R2または既存HTTPS書影）を返す。画像のアップロード・ダウンロード・私有ストレージの署名URL発行は行わない。
+- `export_books_csv` は Web と同じCSV列を最大30冊・200KB単位で返し、`next_after_id` があれば続ける。各ページにヘッダーがある。セルの式として解釈される文字列は先頭にアポストロフィを付ける。一冊のメモが大きすぎる場合は Web のCSV出力を利用する。
+- 共有設定は `prepare_memo_sharing(memo_id:, visibility:)` → 本人がBokriumの確認画面で内容と公開範囲を承認 → `set_memo_visibility(..., confirmation_code:)` の順。リンク限定にした場合のみ明示的に共有URLを返す。非公開に戻す場合も本人確認を行う。確認は同一ユーザー・接続・メモの更新時点・要求された公開範囲に紐付き、5分で失効する。既存 `create_memo` は非公開、`update_memo` は公開範囲を維持。
+- 認可スコープは従来と同じ。削除・OAuth・アカウント・決済の保護を変更しない。画像/手書きノート操作、バーコード画像認識、ブラウザ画面固有のレイアウトなどは引き続き対象外。
