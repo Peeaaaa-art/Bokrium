@@ -281,6 +281,99 @@ RSpec.describe "Bokrium MCP", type: :request do
     expect(Book.exists?(book.id)).to eq(true)
   end
 
+  it "searches a title or author in the configured catalog and registers only an explicitly selected result" do
+    link(scope: "bokrium:read bokrium:write")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    isbn = "9780306406157"
+    item = { title: "Catalog example", author: "Author", publisher: "Publisher", isbn: isbn, page: 200 }
+    allow(BookApis::RakutenService).to receive(:search_by_title_or_author).with(type: "title", query: "Catalog", page: 1, hits: 30).and_return({ items: [ item ], total_count: 31 })
+    allow(BookApis::GoogleBooksService).to receive(:fetch_by_title_or_author).with("inauthor:Author", 2).and_return({ items: [ { title: "No ISBN" } ], total_count: 31 })
+    catalog = ok_tool("search_books_by_title_or_author", { query: "Catalog" })
+    expect(catalog).to include("total_count" => 31, "next_page" => 2)
+    expect(user.books.count).to eq(0)
+    candidate = catalog.fetch("candidates").sole
+    expect(ok_tool("register_book_from_search", { candidate_token: candidate.fetch("candidate_token") })).to include("isbn" => isbn, "page" => 200)
+    expect(user.books.count).to eq(1)
+    google = ok_tool("search_books_by_title_or_author", { query: "Author", type: "author", engine: "google", page: 2 })
+    expect(google.fetch("candidates").sole).to include("title" => "No ISBN", "isbn" => nil)
+  end
+
+  it "filters and sorts the owner's bookshelf, returns the cover and reading plan" do
+    link(scope: "bokrium:read bokrium:write")
+    first = create(:book, user: user, title: "Alpha", page: 200, current_page: 100, status: :reading, target_finish_on: Date.current + 10, book_cover: "https://example.test/cover.jpg")
+    second = create(:book, user: user, title: "Beta")
+    create(:book, user: other, title: "Aardvark")
+    one = create(:user_tag, user: user, name: "One")
+    two = create(:user_tag, user: user, name: "Two")
+    ok_tool("set_book_tag", { book_id: first.id, tag_id: one.id, assigned: true })
+    ok_tool("set_book_tag", { book_id: second.id, tag_id: two.id, assigned: true })
+    create(:memo, user: user, book: first, content: "Private topic", visibility: Memo::VISIBILITY[:only_me])
+    result = ok_tool("list_books", { tag_ids: [ one.id, two.id ], sort: "title_asc", limit: 1 })
+    expect(result.fetch("items").sole["id"]).to eq(first.id)
+    expect(result["next_page"]).to eq(2)
+    expect(ok_tool("list_books", { tag_ids: [ one.id, two.id ], memo_visibility: "only_me" }).fetch("items").sole["id"]).to eq(first.id)
+    expect(ok_tool("list_books", { sort: "latest_memo" }).fetch("items").first["id"]).to eq(first.id)
+    expect(ok_tool("get_book_cover", { book_id: first.id })).to include("has_cover" => true, "cover_url" => "https://example.test/cover.jpg")
+    plan = ok_tool("list_reading_plan").fetch("items").sole
+    expect(plan).to include("pages_remaining" => 100, "days_remaining" => 10, "required_daily_pages" => 10, "schedule_status" => "on_track")
+  end
+
+  it "finds and samples the owner's memos and exports bounded CSV pages" do
+    link(scope: "bokrium:read")
+    book = create(:book, user: user, title: "=Literal title")
+    another = create(:book, user: user, title: "Second")
+    memo = create(:memo, user: user, book: book, content: "research topic")
+    create(:memo, user: other, book: create(:book, user: other), content: "research topic")
+    result = ok_tool("search_memos", { query: "research" })
+    expect(result.fetch("items").map { |m| m["id"] }).to eq([ memo.id ])
+    expect(ok_tool("random_memos", { count: 3 }).fetch("items").map { |m| m["id"] }).to eq([ memo.id ])
+    csv = ok_tool("export_books_csv", { limit: 1 })
+    expect(CSV.parse(csv.fetch("csv"), headers: true).first["title"]).to eq("'=Literal title")
+    expect(csv.fetch("next_after_id")).to eq(book.id)
+    expect(CSV.parse(ok_tool("export_books_csv", { after_id: book.id }).fetch("csv"), headers: true).first["title"]).to eq(another.title)
+  end
+
+  it "requires actual browser approval to share a memo and returns only the confirmed link" do
+    link(scope: "bokrium:read bokrium:write")
+    memo = create(:memo, user: user, book: create(:book, user: user), content: "Share example", visibility: Memo::VISIBILITY[:only_me])
+    preview = ok_tool("prepare_memo_sharing", { memo_id: memo.id, visibility: "link_only" })
+    expect(memo.reload.shared?).to eq(false)
+    get URI.parse(preview.fetch("confirmation_url")).request_uri
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include("Share example")
+    token = Nokogiri::HTML(response.body).at_css("input[name=preview_token]")["value"]
+    post "/mcp/confirm-sharing", params: { preview_token: token }
+    expect(response).to have_http_status(:ok)
+    code = Nokogiri::HTML(response.body).at_css("textarea").text.strip
+    expect(memo.reload.shared?).to eq(false)
+    shared = ok_tool("set_memo_visibility", { memo_id: memo.id, visibility: "link_only", confirmation_code: code })
+    expect(shared.fetch("share_url")).to start_with("https://bokrium.test/")
+    expect(memo.reload.shared?).to eq(true)
+    get URI.parse(shared.fetch("share_url")).request_uri
+    expect(response).to have_http_status(:ok)
+    expect(ok_tool("get_memo", { memo_id: memo.id })).not_to have_key("share_url")
+    private_preview = ok_tool("prepare_memo_sharing", { memo_id: memo.id, visibility: "only_me" })
+    get URI.parse(private_preview.fetch("confirmation_url")).request_uri
+    token = Nokogiri::HTML(response.body).at_css("input[name=preview_token]")["value"]
+    post "/mcp/confirm-sharing", params: { preview_token: token }
+    code = Nokogiri::HTML(response.body).at_css("textarea").text.strip
+    expect(ok_tool("set_memo_visibility", { memo_id: memo.id, visibility: "only_me", confirmation_code: code })).not_to have_key("share_url")
+    expect(memo.reload.shared?).to eq(false)
+  end
+
+  it "requires a fresh approval if a memo changes after consent" do
+    link(scope: "bokrium:read bokrium:write")
+    memo = create(:memo, user: user, book: create(:book, user: user), content: "First version", visibility: Memo::VISIBILITY[:only_me])
+    preview = ok_tool("prepare_memo_sharing", { memo_id: memo.id, visibility: "link_only" })
+    get URI.parse(preview.fetch("confirmation_url")).request_uri
+    token = Nokogiri::HTML(response.body).at_css("input[name=preview_token]")["value"]
+    post "/mcp/confirm-sharing", params: { preview_token: token }
+    code = Nokogiri::HTML(response.body).at_css("textarea").text.strip
+    ok_tool("update_memo", { memo_id: memo.id, content: "Revised version" })
+    expect(call_tool("set_memo_visibility", { memo_id: memo.id, visibility: "link_only", confirmation_code: code })["isError"]).to eq(true)
+    expect(memo.reload.shared?).to eq(false)
+  end
+
   it "preserves the existing visibility of shared memos without returning public tokens" do
     link
     book = create(:book, user: user)

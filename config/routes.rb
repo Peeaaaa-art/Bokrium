@@ -10,6 +10,8 @@ Rails.application.routes.draw do
   match "/mcp", to: "bokrium_mcp/protocol#handle", via: [ :post, :get, :delete ]
   get "/mcp/confirm-deletion", to: "bokrium_mcp/deletion_confirmations#show", as: :mcp_confirm_deletion
   post "/mcp/confirm-deletion", to: "bokrium_mcp/deletion_confirmations#create"
+  get "/mcp/confirm-sharing", to: "bokrium_mcp/sharing_confirmations#show", as: :mcp_confirm_sharing
+  post "/mcp/confirm-sharing", to: "bokrium_mcp/sharing_confirmations#create"
   get "/mcp/connections", to: "bokrium_mcp/connections#show", as: :mcp_connections
   delete "/mcp/connections", to: "bokrium_mcp/connections#destroy"
 

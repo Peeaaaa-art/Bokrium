@@ -6,8 +6,8 @@
 
 - 読書記録は独立モデルではなく `Book.status` (`want_to_read`, `reading`, `finished`)、`current_page`、`started_on`、`target_finish_on`、`finished_on` を使用する。Book の読書開始日自動設定も利用する。
 - 本は `User#books`、メモは `User#memos` かつ `User#books` に属するもののみ対象。検索もユーザーのスコープ内で実行する。
-- メモの新規作成は非公開。公開リンクや公開範囲の変更は MCP の対象外。共有済みメモの本文更新は既存の公開範囲を維持するため、既存共有リンクに更新が反映される。ツールはこのことを明示し、共有用トークンや URL を返さない。
-- タグ管理と ISBN 書誌検索・明示選択登録を提供する。画像アップロード・手書きノート・ユーザー設定等はツールとして公開しない。本の削除時は既存の関連データ削除が発生する。
+- メモの新規作成は非公開。公開リンクの取得・公開範囲変更は本人事前承認が必要。共有済みメモの本文更新は既存の公開範囲を維持し、既存共有リンクに更新が反映される。通常のメモ取得・編集は共有用トークンや URL を返さない。
+- タグ管理と ISBN・書名・著者の書誌検索・明示選択登録を提供する。画像アップロード・手書きノート・ユーザー設定等はツールとして公開しない。本の削除時は既存の関連データ削除が発生する。
 
 ## 公式仕様（2026-11-29 確認）
 
@@ -71,9 +71,13 @@ Dot 自体は Pro・段階的提供中の Plus（18歳以上、対象地域）�
 | `bokrium:read` | `list_books`, `get_book` | 本棚の検索・一覧・詳細 |
 | `bokrium:read` | `get_reading_record` | 読書状態・現在ページ・開始日・読了目標日・読了日・進捗率 |
 | `bokrium:read` | `search_books_by_isbn` | ISBN-10/13 で書誌候補を検索。登録しない |
+| `bokrium:read` | `search_books_by_title_or_author`, `get_book_cover` | 書名・著者書誌検索、書影URL |
+| `bokrium:read` | `search_memos`, `random_memos`, `list_reading_plan`, `export_books_csv` | 振り返り、読書計画、分割CSV出力 |
 | `bokrium:read` | `list_tags` | タグ一覧（本のID指定で付与済みのみ） |
 | `bokrium:read` | `list_memos`, `get_memo` | メモの一覧（抜粋）・本文 |
 | `bokrium:write` | `create_book`, `update_book` | 登録・書誌情報更新 |
+| `bokrium:write` | `register_book_from_search` | 選択した書名・著者検索候補を登録 |
+| `bokrium:write` | `prepare_memo_sharing`, `set_memo_visibility` | 本人確認付き公開範囲変更または既存共有URL取得 |
 | `bokrium:write` | `register_book_from_isbn` | 利用者が選択した ISBN 候補を登録 |
 | `bokrium:write` | `create_tag`, `update_tag`, `set_book_tag` | タグ作成・名前/色変更・付与/解除 |
 | `bokrium:write` | `set_reading_record` | 読書記録登録・更新 |
@@ -94,11 +98,11 @@ Dot 自体は Pro・段階的提供中の Plus（18歳以上、対象地域）�
 | Web 機能 | MCP 対応 |
 | --- | --- |
 | 本棚の本・書誌情報・読書状態・進捗・開始/目標/読了日 | 今回対応。基本 CRUD、タグ/状態/タイトル/著者による絞り込み。読了日には nullable 列の追加が必要。 |
-| ISBN 検索、書誌情報登録 | 今回対応。既存 Web と同じ統合候補を選択。カメラのバーコード画像認識、書名/著者による外部候補検索、ページ付き候補検索は未対応。 |
-| タグ作成、編集、付与/解除、削除 | 今回対応。削除スコープは新規付与しない。複数タグを組み合わせたフィルタは未対応。 |
-| テキストメモ | 既存対応。公開範囲変更、共有リンク発行、画像・手書きデータ操作は未対応。 |
-| 本棚の表示スタイル、並び順、ボード上の位置ドラッグ、目標までのペースの専用表示 | 未対応（MCP は個々の読書記録と進捗率を提供）。 |
-| 書影の手動アップロード・差替、画像メモ、手書きノート、CSV 出力 | 未対応。 |
+| ISBN 検索、書誌情報登録 | 今回対応。既存 Web と同じ統合候補を選択。書名/著者による外部候補検索・ページ付き候補検索も対応。カメラのバーコード画像認識は未対応。 |
+| タグ作成、編集、付与/解除、削除 | 今回対応。削除スコープは新規付与しない。複数タグのいずれかによる絞り込みも対応。 |
+| テキストメモ | 検索・ランダム取得・本人確認付き公開範囲変更と共有リンク発行も対応。画像・手書きデータ操作は未対応。 |
+| 本棚の表示スタイル、並び順、ボード上の位置ドラッグ、目標までのペース | 本棚一覧の並び替えと読書ペースの取得は対応。画面表示・ボード位置ドラッグは未対応。 |
+| 書影、画像メモ、手書きノート、CSV 出力 | 書影URL取得・分割CSV出力は対応。書影の手動アップロード・差替、画像メモ、手書きノートは未対応。 |
 | ログイン、アカウント設定、パスキー、LINE、通知、サブスクリプション、決済 | 既存 Web のみ。MCP 認証/連携解除は既存 OAuth に限定。 |
 
 ## 安全性
@@ -141,3 +145,14 @@ docker compose run --rm web-test bundle exec rspec spec/requests/bokrium_mcp_spe
 - 隔離した PostgreSQL の `web-test` サービスで migration を実行。関係するリクエスト・モデル・サービス・実ブラウザの同意テストが成功。既存の非ブラウザテストも実行。
 - テスト専用 Puma へ実 HTTP で `initialize`、`tools/list`、ISBN 検索/選択登録、進捗/日付、タグ作成/付与/絞り込みを確認。外部書誌レスポンスは WebMock による合成データであり、実在する外部クライアント・本番 DB・実書誌 API は未使用。
 - 既存クライアントの `bokrium:read`/`bokrium:write` で新しい読み書きツールを利用できる。ツールの一覧を再取得すること（クライアントのキャッシュがある場合は再スキャン）。削除用スコープは追加発行されない。
+
+## 書籍検索・振り返り・本棚管理の拡張
+
+- `search_books_by_title_or_author` は `type: title/author`, `engine: rakuten/google`, `page: 1..10` で固定の既存書誌サービスを検索。利用者に候補を提示し、選んだものを `register_book_from_search(candidate_token:)` で登録する。ISBN 検索と同じ署名・10分の期限・接続単位の制限・ユーザー10回/分、全体30回/分を共用する。任意のURLを取得しない。
+- `search_memos(query:, book_id:, visibility:, page:, limit:)` で自分のメモを横断検索し、`random_memos(count:, book_id:)` で最大9件の振り返り候補を取得する。どちらも抜粋と本の情報を返し、全文は `get_memo` で読む。
+- `get_reading_record` は残りページ、目標日までの日数、必要な日次ペース、スケジュール状態も返す。`list_reading_plan` は読書中の本を目標日順に取得する。
+- `list_books` は `tag_ids` (いずれかに一致)、`memo_visibility`、`sort` (`newest`, `oldest`, `title_asc`, `author_asc`, `latest_memo`) を追加。並び順指定時は `page`/`next_page` で取得し、従来の `after_id` と併用しない。指定なしの既存のID順カーソルは変えない。
+- `get_book_cover` は自分の本の公開書影URL（公開R2または既存HTTPS書影）を返す。画像のアップロード・ダウンロード・私有ストレージの署名URL発行は行わない。
+- `export_books_csv` は Web と同じCSV列を最大30冊・200KB単位で返し、`next_after_id` があれば続ける。各ページにヘッダーがある。セルの式として解釈される文字列は先頭にアポストロフィを付ける。一冊のタグ・メモが大きすぎる場合は Web のCSV出力を利用する。
+- 共有設定は `prepare_memo_sharing(memo_id:, visibility:)` → 本人がBokriumの確認画面で内容と公開範囲を承認 → `set_memo_visibility(..., confirmation_code:)` の順。リンク限定にした場合のみ明示的に共有URLを返す。非公開に戻す場合も本人確認を行う。確認は同一ユーザー・接続・メモの更新時点・要求された公開範囲に紐付き、5分で失効する。既存 `create_memo` は非公開、`update_memo` は公開範囲を維持。
+- 認可スコープは従来と同じ。削除・OAuth・アカウント・決済の保護を変更しない。画像/手書きノート操作、バーコード画像認識、ブラウザ画面固有のレイアウトなどは引き続き対象外。

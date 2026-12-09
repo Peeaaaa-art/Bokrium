@@ -18,27 +18,33 @@ module BokriumMcp
       # Do not silently register a different edition if a provider returns another ISBN.
       return { isbn: normalized, candidates: [] } if data[:isbn].present? && normalize(data[:isbn]) != normalized
 
-      candidate = {
-        title: data[:title].to_s.first(100), author: data[:author].presence&.to_s&.first(100),
-        publisher: data[:publisher].presence&.to_s&.first(50), isbn: normalized,
-        page: bounded_integer(data[:page], 50_560), price: bounded_integer(data[:price], 1_000_000),
-        book_cover: cover_url(data[:book_cover])
-      }
-      signed = verifier.generate({ "user_id" => @user.id, "token_id" => @token.id, "book" => candidate.stringify_keys },
-        purpose: :mcp_isbn_candidate, expires_in: TTL)
-      { isbn: normalized, candidates: [ candidate.merge(candidate_token: signed) ],
+      { isbn: normalized, candidates: [ signed_candidate(data, normalized) ],
         message: "検索結果です。まだ登録されていません。利用者が候補を選んでから登録してください。" }
     end
 
     def selected(candidate_token)
-      data = verifier.verified(candidate_token, purpose: :mcp_isbn_candidate)
+      data = verifier.verified(candidate_token, purpose: purpose)
       unless data && data.values_at("user_id", "token_id") == [ @user.id, @token.id ]
-        raise Invalid, "候補が無効か期限切れです。ISBN を再検索してください。"
+        raise Invalid, "候補が無効か期限切れです。書籍を再検索してください。"
       end
       data.fetch("book").symbolize_keys
     end
 
     private
+
+    def purpose = :mcp_isbn_candidate
+
+    def signed_candidate(data, isbn)
+      candidate = {
+        title: data[:title].to_s.first(100), author: data[:author].presence&.to_s&.first(100),
+        publisher: data[:publisher].presence&.to_s&.first(50), isbn: isbn,
+        page: bounded_integer(data[:page], 50_560), price: bounded_integer(data[:price], 1_000_000),
+        book_cover: cover_url(data[:book_cover])
+      }
+      signed = verifier.generate({ "user_id" => @user.id, "token_id" => @token.id, "book" => candidate.stringify_keys },
+        purpose: purpose, expires_in: TTL)
+      candidate.merge(candidate_token: signed)
+    end
 
     def normalize(isbn)
       unless isbn.is_a?(String) && isbn.match?(/\A[0-9Xx\s-]{1,32}\z/)
@@ -57,7 +63,7 @@ module BokriumMcp
       user_count = Rails.cache.increment("mcp/isbn/user/#{@user.id}", 1, expires_in: 1.minute)
       global_count = Rails.cache.increment("mcp/isbn/global", 1, expires_in: 1.minute) if user_count && user_count <= USER_LIMIT
       unless global_count && global_count <= GLOBAL_LIMIT
-        raise Invalid, "ISBN 検索の上限に達しました。時間をおいて再試行してください。"
+        raise Invalid, "書籍検索の上限に達しました。時間をおいて再試行してください。"
       end
     end
 
