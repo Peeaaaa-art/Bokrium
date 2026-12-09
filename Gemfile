@@ -20,7 +20,10 @@ gem "csv"
 
 gem "pg_search"
 
-gem "image_processing"
+gem "image_processing", ">= 2.0.3"
+# Image Processing 2.x makes the underlying adapters optional. Keep both existing adapters.
+gem "mini_magick", "~> 5.0"
+gem "ruby-vips", "~> 2.0"
 
 # JSON API構築用
 gem "jbuilder"
