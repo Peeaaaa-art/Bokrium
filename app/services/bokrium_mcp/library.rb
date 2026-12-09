@@ -74,13 +74,14 @@ module BokriumMcp
       books = @user.books.where("id > ?", after_id).order(:id).limit(limit + 1).to_a
       exported = []
       books.first(limit).each do |book|
-        bytes = owned_memos.where(book_id: book.id).sum(Arel.sql("octet_length(content)"))
+        memos = owned_memos.where(book_id: book.id)
+        tags = book.user_tags.where(user_id: @user.id)
+        bytes = memos.sum(Arel.sql("octet_length(content)")) + memos.count * 5 + tags.sum(Arel.sql("octet_length(name)")) + tags.count
         if bytes > 100_000
-          raise Invalid, "1冊のメモが出力上限を超えています。WebのCSV出力を利用してください。" if exported.empty?
+          raise Invalid, "1冊のタグ・メモが出力上限を超えています。WebのCSV出力を利用してください。" if exported.empty?
           break
         end
-        row = CSV.generate_line(exporter.row(book, tags: book.user_tags.where(user_id: @user.id),
-          memos: owned_memos.where(book_id: book.id)).map { |value| BookCsvExport.safe_cell(value) })
+        row = CSV.generate_line(exporter.row(book, tags: tags, memos: memos).map { |value| BookCsvExport.safe_cell(value) })
         if csv.bytesize + row.bytesize > 200_000
           raise Invalid, "1冊のデータが出力上限を超えています。WebのCSV出力を利用してください。" if exported.empty?
           break

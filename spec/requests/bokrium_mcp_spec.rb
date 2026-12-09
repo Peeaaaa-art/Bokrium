@@ -349,6 +349,8 @@ RSpec.describe "Bokrium MCP", type: :request do
     shared = ok_tool("set_memo_visibility", { memo_id: memo.id, visibility: "link_only", confirmation_code: code })
     expect(shared.fetch("share_url")).to start_with("https://bokrium.test/")
     expect(memo.reload.shared?).to eq(true)
+    get URI.parse(shared.fetch("share_url")).request_uri
+    expect(response).to have_http_status(:ok)
     expect(ok_tool("get_memo", { memo_id: memo.id })).not_to have_key("share_url")
     private_preview = ok_tool("prepare_memo_sharing", { memo_id: memo.id, visibility: "only_me" })
     get URI.parse(private_preview.fetch("confirmation_url")).request_uri
@@ -356,6 +358,19 @@ RSpec.describe "Bokrium MCP", type: :request do
     post "/mcp/confirm-sharing", params: { preview_token: token }
     code = Nokogiri::HTML(response.body).at_css("textarea").text.strip
     expect(ok_tool("set_memo_visibility", { memo_id: memo.id, visibility: "only_me", confirmation_code: code })).not_to have_key("share_url")
+    expect(memo.reload.shared?).to eq(false)
+  end
+
+  it "requires a fresh approval if a memo changes after consent" do
+    link(scope: "bokrium:read bokrium:write")
+    memo = create(:memo, user: user, book: create(:book, user: user), content: "First version", visibility: Memo::VISIBILITY[:only_me])
+    preview = ok_tool("prepare_memo_sharing", { memo_id: memo.id, visibility: "link_only" })
+    get URI.parse(preview.fetch("confirmation_url")).request_uri
+    token = Nokogiri::HTML(response.body).at_css("input[name=preview_token]")["value"]
+    post "/mcp/confirm-sharing", params: { preview_token: token }
+    code = Nokogiri::HTML(response.body).at_css("textarea").text.strip
+    ok_tool("update_memo", { memo_id: memo.id, content: "Revised version" })
+    expect(call_tool("set_memo_visibility", { memo_id: memo.id, visibility: "link_only", confirmation_code: code })["isError"]).to eq(true)
     expect(memo.reload.shared?).to eq(false)
   end
 
