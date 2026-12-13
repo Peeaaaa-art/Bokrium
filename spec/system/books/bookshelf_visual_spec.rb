@@ -43,6 +43,9 @@ RSpec.describe "Bookshelf alignment", type: :system do
 
   before do |example|
     driven_by(example.metadata[:webkit] ? :playwright_webkit_bookshelf : :playwright_chrome_headless)
+    # Cover geometry uses generated PNG fixtures; remote decorative assets must not
+    # delay navigation or screenshot font readiness in the real browser.
+    block_remote_visual_assets
     # The first row matches the report: four shorter covers and one taller cover.
     sizes = [ [ 120, 170 ], [ 120, 170 ], [ 120, 170 ], [ 120, 190 ], [ 120, 170 ],
               [ 200, 200 ], [ 300, 200 ], [ 120, 180 ], [ 120, 190 ], [ 120, 170 ] ]
