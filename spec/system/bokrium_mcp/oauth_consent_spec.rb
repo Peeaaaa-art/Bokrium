@@ -42,9 +42,16 @@ RSpec.describe "Bokrium MCP OAuth consent", type: :system do
       # The reserved test hostname is never an actual OAuth client service.
       callback_pattern = /^#{Regexp.escape(redirect_uri)}\?/
       browser_page.context.route(callback_pattern, ->(route, _request) { route.abort })
+      browser_page.set_viewport_size({ width: 320, height: 720 })
       visit "/mcp/oauth/authorize?#{URI.encode_www_form(auth_params)}"
       expect(page).to have_text("Bokrium への接続を許可しますか？")
       expect(page).to have_text("Test OAuth client")
+      expect(browser_page.evaluate("document.documentElement.scrollWidth")).to eq(320)
+      [ "許可する", "拒否する" ].each do |label|
+        box = browser_page.get_by_role("button", name: label).bounding_box
+        expect(box.fetch("width")).to be >= 44
+        expect(box.fetch("height")).to be >= 44
+      end
 
       callback_request = nil
       consent_response = browser_page.expect_response(->(response) {

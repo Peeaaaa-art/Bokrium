@@ -458,6 +458,7 @@ RSpec.describe "Bokrium MCP", type: :request do
     old_bearer = @bearer
     stored = Doorkeeper::AccessToken.by_refresh_token(refresh)
     expect(stored.refresh_token).not_to eq(refresh)
+    stored.update!(mcp_refresh_idle_days: 30)
     fields = { grant_type: "refresh_token", client_id: application.uid, refresh_token: refresh, resource: resource }
     post "/mcp/oauth/token", params: fields.merge(resource: "https://wrong.test/mcp")
     expect(response).to have_http_status(:bad_request)
@@ -471,9 +472,29 @@ RSpec.describe "Bokrium MCP", type: :request do
     expect(response).to have_http_status(:unauthorized)
     post "/mcp/oauth/token", params: fields
     expect(response).to have_http_status(:bad_request)
-    Doorkeeper::AccessToken.by_refresh_token(next_refresh).update!(created_at: 31.days.ago)
+    renewed = Doorkeeper::AccessToken.by_refresh_token(next_refresh)
+    expect(renewed.mcp_refresh_idle_days).to eq(90)
+    renewed.update!(created_at: 89.days.ago)
     post "/mcp/oauth/token", params: fields.merge(refresh_token: next_refresh)
+    expect(response).to have_http_status(:ok)
+    latest_refresh = response.parsed_body.fetch("refresh_token")
+    @bearer = response.parsed_body.fetch("access_token")
+    book = ok_tool("create_book", { title: "接続更新後のテスト本" })
+    expect(Book.find(book.fetch("id")).user_id).to eq(user.id)
+
+    Doorkeeper::AccessToken.by_refresh_token(latest_refresh).update!(created_at: 91.days.ago)
+    post "/mcp/oauth/token", params: fields.merge(refresh_token: latest_refresh)
     expect(response).to have_http_status(:bad_request)
+    expect(response.parsed_body.fetch("error")).to eq("invalid_grant")
+  end
+
+  it "does not revive an expired refresh token issued before the longer idle window" do
+    link
+    refresh = response.parsed_body.fetch("refresh_token")
+    Doorkeeper::AccessToken.by_refresh_token(refresh).update!(mcp_refresh_idle_days: 30, created_at: 31.days.ago)
+    post "/mcp/oauth/token", params: { grant_type: "refresh_token", client_id: application.uid, refresh_token: refresh, resource: resource }
+    expect(response).to have_http_status(:bad_request)
+    expect(response.parsed_body.fetch("error")).to eq("invalid_grant")
   end
 
   it "rejects a deletion preview used as a confirmation or approved by another user" do

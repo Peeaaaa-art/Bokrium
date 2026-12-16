@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bokrium | 接続の許可</title>
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="stylesheet" href="/styles/bokrium-mcp-consent-v1.css">
+  </head>
+  <body>
+    <main class="consent-card">
+      <%= yield %>
+    </main>
+  </body>
+</html>
