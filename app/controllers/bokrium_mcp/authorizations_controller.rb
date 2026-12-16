@@ -1,5 +1,6 @@
 module BokriumMcp
   class AuthorizationsController < Doorkeeper::AuthorizationsController
+    layout "bokrium_mcp/consent", only: :new
     prepend_before_action :validate_mcp_request
 
     private

@@ -23,7 +23,7 @@ module BokriumMcp
         Doorkeeper::AccessGrant.by_token(params[:code].to_s)
       when "refresh_token"
         previous = Doorkeeper::AccessToken.by_refresh_token(params[:refresh_token].to_s)
-        previous if previous && previous.scopes.include?("offline_access") && previous.created_at >= 30.days.ago
+        previous if previous && previous.scopes.include?("offline_access") && previous.created_at >= previous.mcp_refresh_idle_days.days.ago
       else
         return render json: { error: "unsupported_grant_type" }, status: :bad_request
       end
